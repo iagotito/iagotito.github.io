@@ -1,3 +1,17 @@
+function handleRoute() {
+    const route = window.location.hash;
+
+    if (route === "#geo-map-editor") {
+        window.location.replace(
+            `${window.location.origin}/geo-map-editor/`
+        );
+    }
+}
+
+window.addEventListener("hashchange", handleRoute);
+
+handleRoute();
+
 let afterSectionClick = false;
 
 function smoothScroll(target) {

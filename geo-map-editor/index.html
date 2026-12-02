@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Geographic Map Editor</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="toolbar">
+      <div class="toolbar-group">
+        <label class="btn">
+          Upload Shapefile ZIP
+          <input type="file" id="shp-input" accept=".zip" hidden />
+        </label>
+        <label class="btn">
+          Upload CSV
+          <input type="file" id="csv-input" accept=".csv,text/csv" multiple hidden />
+        </label>
+      </div>
+
+      <div class="toolbar-group modes">
+        <button id="mode-explore" class="btn mode-btn active" data-mode="explore">Explore</button>
+        <button id="mode-merge" class="btn mode-btn" data-mode="merge">Merge Regions</button>
+        <button id="mode-assign" class="btn mode-btn" data-mode="assign">Assign Data</button>
+        <button id="mode-colors" class="btn mode-btn" data-mode="colors">Select Colors</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="do-merge" class="btn" disabled>Merge Selected</button>
+        <button id="undo-merge" class="btn" disabled>Undo Last Merge</button>
+        <button id="reset-merges" class="btn" disabled>Reset All Merges</button>
+        <button id="export-png" class="btn primary">Export PNG</button>
+        <button id="export-geojson" class="btn">Export GeoJSON</button>
+        <button id="export-session" class="btn">Export Session</button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="map-panel">
+        <div id="map"></div>
+        <div id="legend" class="legend hidden">
+          <div class="legend-title">Value</div>
+          <div class="legend-gradient" id="legend-gradient"></div>
+          <div class="legend-labels">
+            <span id="legend-min">min</span>
+            <span id="legend-max">max</span>
+          </div>
+        </div>
+        <div id="selection-info" class="selection-info"></div>
+      </section>
+
+      <aside class="data-panel">
+        <div class="data-header">
+          <h2>Datasets</h2>
+          <select id="dataset-select" disabled>
+            <option value="">No datasets</option>
+          </select>
+          <div class="data-actions">
+            <button id="edit-csv-toggle" class="btn small" disabled>Edit CSV</button>
+            <button id="add-row" class="btn small" disabled title="Add empty row">+ Row</button>
+            <button id="remove-row" class="btn small" disabled title="Remove selected row">− Row</button>
+            <button id="auto-assign" class="btn small" disabled title="Match region names to REGIAO column">Auto-assign</button>
+          </div>
+          <span id="edit-hint" class="hint hidden">Double-click a cell to edit</span>
+        </div>
+        <div id="csv-table-container">
+          <p class="placeholder">Upload a CSV to see rows here.</p>
+        </div>
+        <div class="color-controls hidden" id="color-controls">
+          <h3>Color Scale</h3>
+          <div class="color-row">
+            <label>Min color <input type="color" id="color-min" value="#0000ff" /></label>
+            <label>Max color <input type="color" id="color-max" value="#ff0000" /></label>
+          </div>
+          <div class="range-row">
+            <label>Min value <input type="number" id="range-min" step="any" placeholder="auto" /></label>
+            <label>Max value <input type="number" id="range-max" step="any" placeholder="auto" /></label>
+          </div>
+          <div class="color-actions">
+            <button id="apply-colors" class="btn">Apply</button>
+            <button id="reset-range" class="btn small" title="Use auto min/max from data">Auto range</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="name-dialog">
+    <form method="dialog" id="name-form">
+      <h3>Name for merged region</h3>
+      <input type="text" id="merge-name-input" placeholder="e.g. Região Metropolitana" required />
+      <div class="dialog-actions">
+        <button type="submit" class="btn primary">Create</button>
+        <button type="button" id="name-cancel" class="btn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/shpjs@latest/dist/shp.min.js"></script>
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://unpkg.com/html-to-image@1.11.11/dist/html-to-image.js"></script>
+  <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
