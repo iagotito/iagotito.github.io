@@ -7,6 +7,7 @@ import { loadShapefile, loadGeoJSON, mergeSelectedRegions, undoLastMerge, resetA
 import { loadCSV, createBlankDataset, assignSelectedRowToRegion, updateCell, addRow, removeRow, autoAssignByName } from './data.js';
 import { initMap, renderRegions, refreshVisualization, setPendingChanges, updateSelectionStyles, exportPNG } from './map.js';
 import { exportSession, importSession } from './session.js';
+import { bindPaste } from './paste.js';
 import { bindColorPanel, updateColorControls } from './colorPanel.js';
 import { escapeHtml, downloadBlob, today, formatCell } from './util.js';
 
@@ -75,6 +76,7 @@ function bindUI() {
   document.getElementById('auto-assign').addEventListener('click', onAutoAssign);
 
   bindColorPanel();
+  bindPaste(showImportedData);
   document.getElementById('apply-changes').addEventListener('click', refreshVisualization);
   for (const [id, key] of [['show-names', 'names'], ['show-values', 'values']]) {
     document.getElementById(id).addEventListener('change', (e) => {
@@ -94,7 +96,8 @@ function bindUI() {
 
   document.addEventListener('keydown', (e) => {
     if (isBusy()) return;
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return;
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable) return;
+    if (document.getElementById('paste-dialog').open) return;
 
     if (e.key === 'Enter' && state.mode === 'merge') {
       e.preventDefault();
@@ -233,6 +236,10 @@ async function importCSVFiles(files) {
       alert(`Não foi possível ler ${file.name}`);
     }
   }
+  showImportedData();
+}
+
+function showImportedData() {
   state.selectedRowIndex = null;
   state.csvEditing = false;
   renderData();
@@ -439,6 +446,7 @@ function renderCSVTable() {
       <div class="placeholder">
         <p>Nenhum dado ainda.</p>
         <button type="button" class="btn primary import-csv">Importar CSV</button>
+        <button type="button" class="btn paste-table">Colar da planilha</button>
         <button type="button" class="btn add-first-row">Adicionar linhas manualmente</button>
       </div>`;
     updateDataButtons();
@@ -461,7 +469,7 @@ function renderCSVTable() {
     const cls = [isSelected ? 'selected' : '', assigned.has(idx) ? 'assigned' : ''].filter(Boolean).join(' ');
     html += `<tr data-idx="${idx}" class="${cls}">`;
     headers.forEach(h => {
-      const val = formatCell(row[h]);
+      const val = formatCell(row[h], ds.percentColumns?.includes(h));
       const editableClass = editing ? 'editable' : '';
       html += `<td class="${editableClass}" data-col="${escapeHtml(h)}" title="${escapeHtml(String(val ?? ''))}">${escapeHtml(String(val ?? ''))}</td>`;
     });

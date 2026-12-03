@@ -35,19 +35,24 @@ export async function exportSession() {
     const safeName = ds.name.replace(/\.csv$/i, '').replace(/[^\p{L}\p{N} _.-]/gu, '_');
     zip.file(`dados/${i + 1}-${safeName}.csv`, Papa.unparse({
       fields: ds.headers,
-      data: ds.rows.map(row => ds.headers.map(h => row[h] ?? ''))
+      data: ds.rows.map(row => ds.headers.map(h => withUnit(ds, h, row[h])))
     }));
 
     for (const [regionId, rowIndex] of ds.assignments) {
       const region = state.logicalRegions.find(r => r.id === regionId);
       if (!region) continue; // region currently hidden inside a merge
-      links.push([ds.name, region.name, rowIndex + 1, ds.rows[rowIndex]?.[ds.valueColumn] ?? '']);
+      links.push([ds.name, region.name, rowIndex + 1, withUnit(ds, ds.valueColumn, ds.rows[rowIndex]?.[ds.valueColumn])]);
     }
   });
   zip.file('vinculos.csv', Papa.unparse({ fields: ['tabela', 'região', 'linha', 'valor'], data: links }));
 
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   downloadBlob(blob, `sessao-mapa-${today()}.zip`);
+}
+
+function withUnit(ds, column, value) {
+  const isPercent = typeof value === 'number' && ds.percentColumns?.includes(column);
+  return isPercent ? `${value}%` : value ?? '';
 }
 
 /**

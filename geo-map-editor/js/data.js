@@ -21,36 +21,12 @@ export function loadCSV(file) {
         const headers = results.meta.fields || [];
         const rows = results.data;
 
-        let valueColumn = null;
-        const preferred = ['valor', 'value', 'pop', 'population', 'total', 'count', 'quantidade'];
-        for (const h of headers) {
-          if (preferred.includes(h.toLowerCase())) {
-            valueColumn = h;
-            break;
-          }
-        }
-        if (!valueColumn) {
-          for (const h of headers) {
-            if (rows.some(r => typeof r[h] === 'number' && !isNaN(r[h]))) {
-              valueColumn = h;
-              break;
-            }
-          }
-        }
-        if (!valueColumn && headers.length) valueColumn = headers[headers.length - 1];
-
-        const dataset = {
-          id: generateDatasetId(),
+        const dataset = addDataset({
           name: file.name,
           headers,
           rows,
-          valueColumn,
-          assignments: new Map()
-        };
-
-        state.datasets.push(dataset);
-        state.activeDatasetId = dataset.id;
-        getColorConfig(dataset.id);
+          valueColumn: pickValueColumn(headers, rows)
+        });
 
         resolve(dataset);
       },
@@ -60,18 +36,30 @@ export function loadCSV(file) {
 }
 
 /**
- * Create an empty table to be filled by hand.
+ * Choose the column to show on the map: a well-known name, else the first numeric one.
  */
-export function createBlankDataset() {
+export function pickValueColumn(headers, rows) {
+  const preferred = ['valor', 'value', 'pop', 'population', 'total', 'count', 'quantidade'];
+  return headers.find(h => preferred.includes(h.toLowerCase()))
+    ?? headers.find(h => rows.some(r => typeof r[h] === 'number' && !isNaN(r[h])))
+    ?? headers.at(-1)
+    ?? null;
+}
+
+/**
+ * Register a table and make it the active one. Unnamed tables get "Tabela N".
+ */
+export function addDataset({ name, headers, rows, valueColumn, percentColumns = [] }) {
   let n = 1;
   while (state.datasets.some(d => d.name === `Tabela ${n}`)) n++;
 
   const dataset = {
     id: generateDatasetId(),
-    name: `Tabela ${n}`,
-    headers: ['região', 'valor'],
-    rows: [],
-    valueColumn: 'valor',
+    name: name ?? `Tabela ${n}`,
+    headers,
+    rows,
+    valueColumn,
+    percentColumns, // columns whose numbers are percentages (43.8 means 43.8%)
     assignments: new Map()
   };
 
@@ -79,6 +67,19 @@ export function createBlankDataset() {
   state.activeDatasetId = dataset.id;
   getColorConfig(dataset.id);
   return dataset;
+}
+
+/** "%" when the values shown on the map are percentages. */
+export function getValueUnit() {
+  const ds = getActiveDataset();
+  return ds?.percentColumns?.includes(ds.valueColumn) ? '%' : '';
+}
+
+/**
+ * Create an empty table to be filled by hand.
+ */
+export function createBlankDataset() {
+  return addDataset({ headers: ['região', 'valor'], rows: [], valueColumn: 'valor' });
 }
 
 /**
@@ -150,9 +151,10 @@ export function getValueRange() {
 }
 
 /**
- * Parse a number typed as 1234.5, 1234,5 or 1.234,5.
+ * Parse a number written as 1234.5, 1234,5, 1.234,5 or 1,234.5.
  */
 export function parseNumber(text) {
+  if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(text)) return Number(text.replace(/,/g, ''));
   const brazilian = text.includes(',') || /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text);
   return Number(brazilian ? text.replace(/\./g, '').replace(',', '.') : text);
 }
@@ -165,8 +167,10 @@ export function updateCell(rowIndex, column, rawValue) {
   if (!ds || rowIndex < 0 || rowIndex >= ds.rows.length) return false;
 
   let value = rawValue;
-  if (column === ds.valueColumn || typeof ds.rows[rowIndex][column] === 'number') {
-    const n = parseNumber(String(rawValue).trim());
+  const isPercent = ds.percentColumns?.includes(column);
+  if (isPercent || column === ds.valueColumn || typeof ds.rows[rowIndex][column] === 'number') {
+    const text = String(rawValue).trim();
+    const n = parseNumber(isPercent ? text.replace(/\s*%$/, '') : text);
     if (!isNaN(n) && String(rawValue).trim() !== '') {
       value = n;
     }

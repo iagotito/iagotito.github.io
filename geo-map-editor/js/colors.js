@@ -6,7 +6,7 @@
  */
 
 import { getActiveDataset, getColorConfig } from './state.js';
-import { getAssignedValue, getValueRange } from './data.js';
+import { getAssignedValue, getValueRange, getValueUnit } from './data.js';
 import { formatNumber } from './util.js';
 
 export const NO_COLOR = '#cccccc';
@@ -79,7 +79,8 @@ export function createColorScale() {
 }
 
 export function rangeLabel({ from, to }) {
-  if (from == null) return `até ${formatNumber(to)}`;
-  if (to == null) return `a partir de ${formatNumber(from)}`;
-  return `${formatNumber(from)} – ${formatNumber(to)}`;
+  const format = (n) => formatNumber(n) + getValueUnit();
+  if (from == null) return `até ${format(to)}`;
+  if (to == null) return `a partir de ${format(from)}`;
+  return `${format(from)} – ${format(to)}`;
 }

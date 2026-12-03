@@ -30,6 +30,7 @@ export function formatNumber(n) {
 }
 
 /** Editable form of a number: decimal comma, no thousands separator. */
-export function formatCell(value) {
-  return typeof value === 'number' ? String(value).replace('.', ',') : value;
+export function formatCell(value, isPercent = false) {
+  if (typeof value !== 'number') return value;
+  return String(value).replace('.', ',') + (isPercent ? '%' : '');
 }

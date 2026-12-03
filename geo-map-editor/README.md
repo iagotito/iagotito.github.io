@@ -7,7 +7,7 @@ Lightweight Single Page Application for interactive geographic region editing, d
 The interface is in Brazilian Portuguese only.
 
 - Import a map from the map area (button or drag and drop): Shapefile ZIP, GeoJSON or a saved session
-- Import multiple CSV files, or type tables by hand → independent datasets with their own assignments
+- Import multiple CSV files, paste cells copied from a spreadsheet (**Colar da planilha** or Ctrl+V; percentages are kept), or type tables by hand → independent datasets with their own assignments
 - **Unir regiões** mode: select any polygons (adjacent or distant) into logical regions
 - Undo last merge / Reset all merges
 - **Vincular dados** mode: link a table row to any logical region
@@ -66,6 +66,7 @@ Then open http://localhost:3000 (or 8000) in a modern browser.
 - `geo.js` – Shapefile loading + logical region management (merges/undo)
 - `data.js` – CSV parsing + independent assignments + color interpolation
 - `colors.js` / `colorPanel.js` – color scales and their settings panel
+- `paste.js` – import of cells pasted from a spreadsheet
 - `map.js` – Leaflet rendering, selection styling, PNG export
 - `session.js` – session ZIP export/import
 - `main.js` – UI wiring

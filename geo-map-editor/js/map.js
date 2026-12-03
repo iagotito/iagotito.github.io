@@ -4,7 +4,7 @@
 
 import { state } from './state.js';
 import { regionToGeoJSON } from './geo.js';
-import { getAssignedValue, getValueRange } from './data.js';
+import { getAssignedValue, getValueRange, getValueUnit } from './data.js';
 import { createColorScale, getSteps, rangeLabel } from './colors.js';
 import { getColorConfig } from './state.js';
 import { escapeHtml, today, formatNumber } from './util.js';
@@ -94,19 +94,20 @@ export function refreshVisualization() {
   state.labelLayers.clear();
 
   const colorOf = createColorScale();
+  const unit = getValueUnit();
 
   state.logicalRegions.forEach(region => {
     const layer = state.regionLayers.get(region.id);
     if (!layer) return;
 
     const value = getAssignedValue(region.id);
-    const valueText = value != null ? ` — ${formatNumber(value)}` : '';
+    const valueText = value != null ? ` — ${formatNumber(value)}${unit}` : '';
     layer.setStyle({ fillColor: colorOf(region.id) });
     layer.eachLayer(lyr => lyr.setTooltipContent(`${escapeHtml(region.name)}${valueText}`));
 
     const lines = [];
     if (state.labels.names) lines.push(escapeHtml(region.name));
-    if (state.labels.values && value != null) lines.push(`<strong>${formatNumber(value)}</strong>`);
+    if (state.labels.values && value != null) lines.push(`<strong>${formatNumber(value)}${unit}</strong>`);
 
     if (lines.length) {
       try {
@@ -199,8 +200,8 @@ export function updateLegend() {
       const { min, max } = getValueRange();
       document.getElementById('legend-gradient').style.background =
         `linear-gradient(to right, ${cfg.minColor}, ${cfg.maxColor})`;
-      document.getElementById('legend-min').textContent = formatNumber(min);
-      document.getElementById('legend-max').textContent = formatNumber(max);
+      document.getElementById('legend-min').textContent = formatNumber(min) + getValueUnit();
+      document.getElementById('legend-max').textContent = formatNumber(max) + getValueUnit();
     }
 
     document.getElementById('legend-continuous').classList.toggle('hidden', !continuous);

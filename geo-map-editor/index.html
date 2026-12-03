@@ -98,6 +98,7 @@
             <select id="dataset-select"></select>
             <div class="data-actions">
               <button type="button" class="btn small import-csv">Importar CSV</button>
+              <button type="button" class="btn small paste-table">Colar da planilha</button>
               <button type="button" id="new-table" class="btn small">Nova tabela</button>
             </div>
             <div class="data-actions">
@@ -152,6 +153,20 @@
       </aside>
     </main>
   </div>
+
+  <dialog id="paste-dialog">
+    <form method="dialog" id="paste-form">
+      <h3>Colar da planilha</h3>
+      <p class="hint">Na planilha, selecione as colunas com o nome da região e o valor, copie (Ctrl+C) e cole aqui (Ctrl+V).</p>
+      <textarea id="paste-text" rows="10" spellcheck="false" placeholder="SALVADOR&#9;16,22%"></textarea>
+      <label class="check"><input type="checkbox" id="paste-header" /> A primeira linha é o cabeçalho</label>
+      <p id="paste-status" class="hint"></p>
+      <div class="dialog-actions">
+        <button type="submit" id="paste-submit" class="btn primary" disabled>Importar</button>
+        <button type="button" id="paste-cancel" class="btn">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="name-dialog">
     <form method="dialog" id="name-form">
