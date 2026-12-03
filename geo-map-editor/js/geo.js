@@ -8,37 +8,53 @@ import { state, generateRegionId } from './state.js';
 /**
  * Load a Shapefile ZIP and initialize logical regions (1:1 with features).
  */
-export async function loadShapefile(file) {
-  const arrayBuffer = await file.arrayBuffer();
+export async function loadShapefile(arrayBuffer) {
   const geojson = await shp(arrayBuffer); // global from shpjs
+  return initRegions(geojson);
+}
 
-  // Normalize to FeatureCollection
+/**
+ * Load GeoJSON text (including files produced by "Export > Map only").
+ */
+export function loadGeoJSON(text) {
+  return initRegions(JSON.parse(text));
+}
+
+function initRegions(geojson) {
+  // Normalize to a list of features
   let features;
-  if (geojson.type === 'FeatureCollection') {
-    features = geojson.features;
-  } else if (Array.isArray(geojson)) {
+  if (Array.isArray(geojson)) {
     features = geojson.flatMap(g => g.features || []);
+  } else if (geojson.type === 'FeatureCollection') {
+    features = geojson.features || [];
   } else {
     features = [geojson];
   }
 
+  features = features.filter(f => f?.type === 'Feature' && f.geometry);
+  if (!features.length) throw new Error('No map features found in this file.');
+
   // Assign stable internal ids
-  features.forEach((f, i) => {
+  features = features.map((original, i) => {
+    const f = structuredClone(original);
     f._internalId = `f${i}`;
-    if (!f.properties) f.properties = {};
-    f.properties._displayName =
-      f.properties.NM_MUN ||
-      f.properties.NOME ||
-      f.properties.name ||
-      f.properties.NAME ||
-      f.properties.municipio ||
-      `Feature ${i + 1}`;
+    const props = { ...f.properties };
+    props._displayName =
+      props._name ||
+      props._displayName ||
+      props.NM_MUN ||
+      props.NOME ||
+      props.name ||
+      props.NAME ||
+      props.municipio ||
+      `Região ${i + 1}`;
+    delete props._name;
+    delete props._regionId;
+    f.properties = props;
+    return f;
   });
 
-  state.originalFeatures = {
-    type: 'FeatureCollection',
-    features: features.map(f => structuredClone(f))
-  };
+  state.originalFeatures = { type: 'FeatureCollection', features };
 
   state.logicalRegions = features.map((f) => ({
     id: generateRegionId(),

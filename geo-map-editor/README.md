@@ -2,17 +2,35 @@
 
 Lightweight Single Page Application for interactive geographic region editing, data assignment, and map visualization. Runs entirely in the browser.
 
-## Features (V1)
+## Features
 
-- Upload Shapefile ZIP (via shpjs) → polygons rendered on Leaflet
-- Upload multiple CSV files → independent datasets with their own assignments
-- **Merge Regions** mode: select any polygons (adjacent or distant) into logical regions
+The interface is in Brazilian Portuguese only.
+
+- Import a map from the map area (button or drag and drop): Shapefile ZIP, GeoJSON or a saved session
+- Import multiple CSV files, or type tables by hand → independent datasets with their own assignments
+- **Unir regiões** mode: select any polygons (adjacent or distant) into logical regions
 - Undo last merge / Reset all merges
-- **Assign Data** mode: link a CSV row to any logical region
-- **Select Colors** mode: min/max color pickers with live gradient
-- Numerical values shown on the map + legend
-- Export current map view as high-resolution PNG (html-to-image)
+- **Vincular dados** mode: link a table row to any logical region
+- **Cores** mode, with three scale types per table:
+  - *Gradiente contínuo*: interpolates from the min to the max color
+  - *Gradiente em faixas*: splits the gradient into N equal intervals between min and max
+  - *Faixas personalizadas*: each interval and color set by hand (ends inclusive, empty end = no limit)
+- Region names and values on the map (checkboxes at the bottom right) + legend
+- Export as session ZIP (re-importable), PNG image with legend, or GeoJSON (re-importable)
 - Original geometries never mutated
+
+Table edits and color settings reach the map only after clicking **Aplicar no mapa**. Imports, merges, assignments and switching tables update it right away.
+
+## Session ZIP
+
+| File | Content |
+|------|---------|
+| `session.json` | Regions, merge history, tables, links and colors (read on import) |
+| `map.geojson` | Original map geometry (read on import) |
+| `dados/*.csv` | Copy of each table |
+| `vinculos.csv` | Copy of the region ↔ row links |
+
+Editing the CSV copies inside the ZIP does not change what is imported.
 
 ## How to run
 
@@ -29,12 +47,12 @@ Then open http://localhost:3000 (or 8000) in a modern browser.
 
 ## Suggested workflow
 
-1. Upload a Shapefile ZIP (e.g. IBGE municipalities of Bahia).
-2. Upload one or more CSV files that contain a numeric column.
-3. Switch to **Merge Regions**, click polygons, press **Enter** to merge (or use the console `doMerge()`).
-4. Switch to **Assign Data**, click a region, then click a CSV row.
-5. Switch to **Select Colors** and adjust the gradient.
-6. Click **Export PNG**.
+1. Import a map (e.g. IBGE municipalities of Bahia).
+2. Import a CSV with a numeric column, or click **Adicionar linhas manualmente**.
+3. Switch to **Unir regiões**, click polygons, press **Enter** to merge.
+4. Switch to **Vincular dados**, click a region, then click a table row (or use **Vincular automaticamente**).
+5. Switch to **Cores** and choose the scale type and colors.
+6. **Exportar** → image for the slides, session to keep working later.
 
 ## Keyboard shortcuts
 
@@ -47,7 +65,9 @@ Then open http://localhost:3000 (or 8000) in a modern browser.
 - `state.js` – single source of truth
 - `geo.js` – Shapefile loading + logical region management (merges/undo)
 - `data.js` – CSV parsing + independent assignments + color interpolation
+- `colors.js` / `colorPanel.js` – color scales and their settings panel
 - `map.js` – Leaflet rendering, selection styling, PNG export
+- `session.js` – session ZIP export/import
 - `main.js` – UI wiring
 
 Logical regions hold references to original feature IDs. Geometry is only assembled on demand for display. This makes undo trivial and keeps the original data immutable.
@@ -58,6 +78,7 @@ Logical regions hold references to original feature IDs. Geometry is only assemb
 - shpjs
 - PapaParse
 - html-to-image
+- JSZip
 - Turf.js (available but used minimally)
 
 ## Test data

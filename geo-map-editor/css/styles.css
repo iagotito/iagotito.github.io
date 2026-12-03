@@ -7,7 +7,6 @@
   --primary: #0969da;
   --primary-hover: #0550ae;
   --selected: #ffd60a;
-  --merged: #2da44e;
   --danger: #cf222e;
 }
 
@@ -28,25 +27,6 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100vh;
-}
-
-/* Toolbar */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-  z-index: 1000;
-}
-
-.toolbar-group {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
 }
 
 .btn {
@@ -128,10 +108,6 @@ html, body {
   min-width: 160px;
 }
 
-.legend.hidden {
-  display: none;
-}
-
 .legend-title {
   font-weight: 600;
   margin-bottom: 6px;
@@ -152,24 +128,209 @@ html, body {
   color: var(--muted);
 }
 
-.selection-info {
+.hidden {
+  display: none !important;
+}
+
+/* Empty state: import call to action in the map area */
+.empty-state {
   position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #afb8c1;
+  border-radius: 14px;
+  background: #e8eef4;
+  z-index: 1000;
+}
+
+.empty-card {
+  max-width: 420px;
+  padding: 28px 32px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+}
+
+.empty-card h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.empty-card ul {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.8;
+}
+
+.btn.large {
+  padding: 12px 28px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.map-panel.dragging::after {
+  content: "Solte para importar";
+  position: absolute;
+  inset: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--primary);
+  background: rgba(221, 244, 255, 0.85);
+  border: 3px dashed var(--primary);
+  border-radius: 14px;
+  z-index: 1100;
+  pointer-events: none;
+}
+
+.busy {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: wait;
+  z-index: 2000;
+}
+
+.busy-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 320px;
+  padding: 24px 28px;
+  text-align: center;
+  background: var(--panel);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.18);
+}
+
+.busy-card strong {
+  font-size: 17px;
+}
+
+.busy-card span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Animates transform only, so it can keep turning while the script is busy */
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--border);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  will-change: transform;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Floating tools over the map (right of the zoom control) */
+.map-tools {
+  position: absolute;
+  top: 10px;
+  left: 56px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.map-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.floating {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+  pointer-events: auto;
+}
+
+.mode-hint {
   background: rgba(0,0,0,0.75);
   color: #fff;
   padding: 6px 14px;
   border-radius: 20px;
   font-size: 13px;
-  z-index: 900;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.2s;
 }
 
-.selection-info.visible {
-  opacity: 1;
+/* Export menu */
+.menu {
+  position: relative;
+}
+
+.menu summary {
+  list-style: none;
+}
+
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu-items {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -6px;
+  width: 270px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.18);
+}
+
+.menu-items button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.menu-items button:hover {
+  background: #eaeef2;
+}
+
+.menu-items span {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Data panel */
@@ -195,19 +356,22 @@ html, body {
   font-size: 15px;
 }
 
+.data-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .data-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .hint {
   font-size: 12px;
   color: var(--muted);
-}
-
-.hint.hidden {
-  display: none;
 }
 
 #dataset-select {
@@ -277,6 +441,8 @@ table.csv-table tr.assigned.selected {
 
 /* Editable cells */
 table.csv-table.editing td.editable {
+  min-width: 90px;
+  height: 28px;
   cursor: text;
   background: #fffbeb;
 }
@@ -290,13 +456,12 @@ table.csv-table.editing td.editable.editing-cell {
 }
 
 .color-controls {
+  flex-shrink: 0;
+  max-height: 60%;
+  overflow: auto;
   padding: 14px 16px;
   border-top: 1px solid var(--border);
   background: #f6f8fa;
-}
-
-.color-controls.hidden {
-  display: none;
 }
 
 .color-controls h3 {
@@ -328,12 +493,16 @@ table.csv-table.editing td.editable.editing-cell {
 
 /* Value labels on map */
 .value-label {
+  position: absolute;
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  line-height: 1.25;
   background: rgba(255,255,255,0.85);
   border: 1px solid #999;
   border-radius: 3px;
   padding: 1px 4px;
   font-size: 11px;
-  font-weight: 600;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -395,16 +564,120 @@ dialog#name-dialog input[type="text"] {
   font-size: 12px;
 }
 
-.range-row input[type="number"] {
-  width: 100px;
+.range-row input {
+  width: 120px;
   padding: 4px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
   font-size: 13px;
 }
 
-.color-actions {
+.color-type {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.color-type select {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.range-item {
+  display: flex;
   align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.range-item input[type="color"] {
+  flex-shrink: 0;
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.range-item input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+#color-controls input.invalid {
+  border-color: var(--danger);
+}
+
+.warning {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.display-options {
+  position: absolute;
+  right: 10px;
+  bottom: 24px;
+  gap: 14px;
+  padding: 8px 12px;
+  font-size: 13px;
+  z-index: 800;
+}
+
+.display-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.map-panel.exporting .legend-items {
+  max-height: none;
+}
+
+.apply-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.apply-bar .btn {
+  padding: 8px 18px;
+}
+
+.legend-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 45vh;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.legend-items li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.legend-items span {
+  width: 18px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
 }

@@ -2,71 +2,86 @@
  * Main application controller – wires UI events to modules.
  */
 
-import { state, getActiveDataset, getColorConfig, resetSelection, clearRegionSelection, clearRowSelection } from './state.js';
-import { loadShapefile, mergeSelectedRegions, undoLastMerge, resetAllMerges, logicalRegionsToFeatureCollection } from './geo.js';
-import { loadCSV, assignSelectedRowToRegion, updateCell, addRow, removeRow, autoAssignByName } from './data.js';
-import { initMap, renderRegions, refreshVisualization, updateSelectionStyles, exportPNG } from './map.js';
+import { state, getActiveDataset, resetSelection, clearRegionSelection, clearRowSelection } from './state.js';
+import { loadShapefile, loadGeoJSON, mergeSelectedRegions, undoLastMerge, resetAllMerges, logicalRegionsToFeatureCollection } from './geo.js';
+import { loadCSV, createBlankDataset, assignSelectedRowToRegion, updateCell, addRow, removeRow, autoAssignByName } from './data.js';
+import { initMap, renderRegions, refreshVisualization, setPendingChanges, updateSelectionStyles, exportPNG } from './map.js';
+import { exportSession, importSession } from './session.js';
+import { bindColorPanel, updateColorControls } from './colorPanel.js';
+import { escapeHtml, downloadBlob, today, formatCell } from './util.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   initMap();
   bindUI();
   setMode('explore');
+  renderData();
 });
 
 function bindUI() {
-  document.getElementById('shp-input').addEventListener('change', onShapefile);
-  document.getElementById('csv-input').addEventListener('change', onCSV);
+  const mapInput = document.getElementById('map-input');
+  const csvInput = document.getElementById('csv-input');
+
+  // Delegated, because some of these buttons are re-rendered
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.import-map')) mapInput.click();
+    if (e.target.closest('.import-csv')) csvInput.click();
+    if (e.target.closest('.add-first-row')) onAddRow();
+
+    const menu = document.getElementById('export-menu');
+    if (!e.target.closest('#export-menu summary')) menu.open = false;
+  });
+
+  mapInput.addEventListener('change', () => {
+    const file = mapInput.files[0];
+    mapInput.value = '';
+    if (file) importMapFile(file);
+  });
+  csvInput.addEventListener('change', () => {
+    const files = Array.from(csvInput.files);
+    csvInput.value = '';
+    importCSVFiles(files);
+  });
+  bindDragAndDrop();
 
   document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
   document.getElementById('do-merge').addEventListener('click', startMergeWithName);
-  document.getElementById('undo-merge').addEventListener('click', () => {
-    if (undoLastMerge()) {
-      refreshVisualization();
-      updateMergeButtons();
-    }
-  });
+  document.getElementById('undo-merge').addEventListener('click', undoMerge);
   document.getElementById('reset-merges').addEventListener('click', () => {
-    if (confirm('Reset all merges and return to original regions?')) {
-      resetAllMerges();
-      refreshVisualization();
-      updateMergeButtons();
+    if (confirm('Desfazer todas as uniões e voltar às regiões originais?')) {
+      changeRegions('Desfazendo uniões…', resetAllMerges);
     }
   });
 
   document.getElementById('export-png').addEventListener('click', exportPNG);
   document.getElementById('export-geojson').addEventListener('click', exportGeoJSON);
-  document.getElementById('export-session').addEventListener('click', exportSession);
+  document.getElementById('export-session').addEventListener('click', onExportSession);
 
   document.getElementById('dataset-select').addEventListener('change', (e) => {
     state.activeDatasetId = e.target.value || null;
     state.selectedRowIndex = null;
     state.csvEditing = false;
-    updateEditToggle();
-    renderCSVTable();
+    renderData();
     refreshVisualization();
     updateColorControls();
   });
 
+  document.getElementById('new-table').addEventListener('click', onNewTable);
   document.getElementById('edit-csv-toggle').addEventListener('click', toggleCsvEditing);
   document.getElementById('add-row').addEventListener('click', onAddRow);
   document.getElementById('remove-row').addEventListener('click', onRemoveRow);
   document.getElementById('auto-assign').addEventListener('click', onAutoAssign);
 
-  document.getElementById('apply-colors').addEventListener('click', applyColors);
-  document.getElementById('reset-range').addEventListener('click', resetRange);
-  document.getElementById('color-min').addEventListener('input', () => {
-    if (!state.activeDatasetId) return;
-    getColorConfig(state.activeDatasetId).minColor = document.getElementById('color-min').value;
-    refreshVisualization();
-  });
-  document.getElementById('color-max').addEventListener('input', () => {
-    if (!state.activeDatasetId) return;
-    getColorConfig(state.activeDatasetId).maxColor = document.getElementById('color-max').value;
-    refreshVisualization();
-  });
+  bindColorPanel();
+  document.getElementById('apply-changes').addEventListener('click', refreshVisualization);
+  for (const [id, key] of [['show-names', 'names'], ['show-values', 'values']]) {
+    document.getElementById(id).addEventListener('change', (e) => {
+      state.labels[key] = e.target.checked;
+      refreshVisualization();
+    });
+  }
 
   const nameDialog = document.getElementById('name-dialog');
   document.getElementById('name-cancel').addEventListener('click', () => nameDialog.close());
@@ -78,77 +93,151 @@ function bindUI() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (isBusy()) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.isContentEditable) return;
 
-    if (e.key === 'Enter' && state.mode === 'merge') startMergeWithName();
+    if (e.key === 'Enter' && state.mode === 'merge') {
+      e.preventDefault();
+      if (!nameDialog.open) startMergeWithName();
+    }
     if (e.key === 'Escape') {
       resetSelection();
       updateSelectionStyles();
-      document.getElementById('selection-info').classList.remove('visible');
       document.querySelectorAll('.csv-table tr.selected').forEach(tr => tr.classList.remove('selected'));
-      if (document.getElementById('name-dialog').open) document.getElementById('name-dialog').close();
+      updateDataButtons();
+      updateModeUI();
+      if (nameDialog.open) nameDialog.close();
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
       e.preventDefault();
-      if (undoLastMerge()) {
-        refreshVisualization();
-        updateMergeButtons();
-      }
+      undoMerge();
     }
   });
 
+  document.addEventListener('selection-changed', updateModeUI);
+
   document.addEventListener('region-selected', () => {
-    if (state.mode === 'assign' && state.selectedRowIndex != null) {
-      if (assignSelectedRowToRegion()) {
-        clearRegionSelection();
-        clearRowSelection();
-        refreshVisualization();
-        renderCSVTable();
-        updateSelectionStyles();
-      }
-    }
+    if (state.mode === 'assign' && state.selectedRowIndex != null) completeAssignment();
   });
 }
 
+function completeAssignment() {
+  if (!assignSelectedRowToRegion()) return;
+  clearRegionSelection();
+  clearRowSelection();
+  refreshVisualization();
+  renderData();
+}
+
 // ---------------------------------------------------------------------------
-// File handlers
+// Import
 // ---------------------------------------------------------------------------
 
-async function onShapefile(e) {
-  const file = e.target.files[0];
-  if (!file) return;
+function bindDragAndDrop() {
+  const panel = document.getElementById('map-panel');
+  const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
+
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    panel.classList.add('dragging');
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) panel.classList.remove('dragging');
+  });
+  window.addEventListener('drop', async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    panel.classList.remove('dragging');
+    const files = Array.from(e.dataTransfer.files);
+    const isCSV = (f) => /\.csv$/i.test(f.name);
+    const mapFile = files.find(f => !isCSV(f));
+    if (mapFile) await importMapFile(mapFile);
+    await importCSVFiles(files.filter(isCSV));
+  });
+}
+
+function isBusy() {
+  return !document.getElementById('busy').classList.contains('hidden');
+}
+
+async function withBusy(message, task) {
+  if (isBusy()) return;
+  const busy = document.getElementById('busy');
+  document.getElementById('busy-text').textContent = message;
+  busy.classList.remove('hidden');
+  // Let the overlay paint before heavy synchronous work starts
+  await new Promise(resolve => setTimeout(resolve, 50));
   try {
-    document.body.style.cursor = 'wait';
-    await loadShapefile(file);
-    renderRegions();
-    updateMergeButtons();
-    alert(`Loaded ${state.originalFeatures.features.length} features.`);
-  } catch (err) {
-    console.error(err);
-    alert('Failed to load Shapefile. Make sure it is a valid .zip containing .shp/.dbf/.prj files.');
+    return await task();
   } finally {
-    document.body.style.cursor = '';
-    e.target.value = '';
+    busy.classList.add('hidden');
   }
 }
 
-async function onCSV(e) {
-  const files = Array.from(e.target.files);
+/**
+ * Import a map: Shapefile ZIP, session ZIP or GeoJSON.
+ */
+async function importMapFile(file) {
+  const name = file.name.toLowerCase();
+  const isZip = name.endsWith('.zip');
+  if (!isZip && !name.endsWith('.geojson') && !name.endsWith('.json')) {
+    alert('Arquivo não suportado. Use um .zip (Shapefile ou sessão) ou um .geojson.');
+    return;
+  }
+
+  try {
+    const imported = await withBusy('Importando…', async () => {
+      const buffer = await file.arrayBuffer();
+      const zip = isZip ? await JSZip.loadAsync(buffer) : null;
+
+      if (zip?.file('session.json')) {
+        if ((state.originalFeatures || state.datasets.length) &&
+            !confirm('Abrir uma sessão substitui o mapa e as tabelas atuais. Continuar?')) return false;
+        await importSession(zip);
+        return true;
+      }
+
+      if (state.originalFeatures &&
+          !confirm('Substituir o mapa atual? Uniões e vínculos serão perdidos; as tabelas são mantidas.')) return false;
+      if (isZip) await loadShapefile(buffer);
+      else loadGeoJSON(new TextDecoder().decode(buffer));
+      state.datasets.forEach(ds => ds.assignments.clear());
+      return true;
+    });
+    if (!imported) return;
+  } catch (err) {
+    console.error(err);
+    alert(`Não foi possível importar ${file.name}. Use um Shapefile .zip (.shp/.dbf/.prj), um .geojson ou uma sessão .zip salva aqui.`);
+    return;
+  }
+
+  document.getElementById('empty-state').classList.add('hidden');
+  document.getElementById('map-tools').classList.remove('hidden');
+  document.getElementById('display-options').classList.remove('hidden');
+  document.getElementById('show-names').checked = state.labels.names;
+  document.getElementById('show-values').checked = state.labels.values;
+  setMode('explore');
+  renderData();
+  updateColorControls();
+  renderRegions({ fit: true });
+}
+
+async function importCSVFiles(files) {
   if (!files.length) return;
   for (const file of files) {
     try {
       await loadCSV(file);
     } catch (err) {
       console.error(err);
-      alert(`Failed to parse ${file.name}`);
+      alert(`Não foi possível ler ${file.name}`);
     }
   }
-  populateDatasetSelect();
-  renderCSVTable();
+  state.selectedRowIndex = null;
+  state.csvEditing = false;
+  renderData();
   updateColorControls();
-  updateEditToggle();
   refreshVisualization();
-  e.target.value = '';
 }
 
 // ---------------------------------------------------------------------------
@@ -163,8 +252,8 @@ function setMode(mode) {
 
   resetSelection();
   updateSelectionStyles();
-  document.getElementById('selection-info').classList.remove('visible');
   document.querySelectorAll('.csv-table tr.selected').forEach(tr => tr.classList.remove('selected'));
+  updateDataButtons();
 
   const colorControls = document.getElementById('color-controls');
   if (mode === 'colors') {
@@ -173,6 +262,35 @@ function setMode(mode) {
   } else {
     colorControls.classList.add('hidden');
   }
+  updateModeUI();
+}
+
+/**
+ * Instruction text and contextual buttons for the current mode.
+ */
+function updateModeUI() {
+  const count = state.selectedRegionIds.size;
+  const ds = getActiveDataset();
+  let hint;
+
+  if (state.mode === 'merge') {
+    hint = count === 0 ? 'Clique em duas ou mais regiões para selecioná-las.'
+      : count === 1 ? '1 região selecionada. Clique em pelo menos mais uma.'
+      : `${count} regiões selecionadas. Clique em "Unir selecionadas" ou pressione Enter.`;
+  } else if (state.mode === 'assign') {
+    hint = !ds || !ds.rows.length ? 'Primeiro adicione dados: importe um CSV ou crie linhas no painel Dados.'
+      : state.csvEditing ? 'Clique em "Concluir edição" no painel Dados para começar a vincular.'
+      : count === 1 ? 'Agora clique em uma linha da tabela para vinculá-la a esta região.'
+      : state.selectedRowIndex != null ? 'Agora clique em uma região no mapa.'
+      : 'Clique em uma região e depois em uma linha da tabela (ou o contrário).';
+  } else if (state.mode === 'colors') {
+    hint = ds ? 'Escolha a escala de cores no painel Dados.' : 'Primeiro adicione dados para colorir o mapa.';
+  } else {
+    hint = 'Passe o mouse sobre uma região para ver o nome e o valor.';
+  }
+
+  document.getElementById('mode-hint').textContent = hint;
+  document.getElementById('merge-actions').classList.toggle('hidden', state.mode !== 'merge');
   updateMergeButtons();
 }
 
@@ -182,7 +300,7 @@ function setMode(mode) {
 
 function startMergeWithName() {
   if (state.selectedRegionIds.size < 2) {
-    alert('Select at least two regions to merge.');
+    alert('Selecione pelo menos duas regiões para unir.');
     return;
   }
   const selected = state.logicalRegions.filter(r => state.selectedRegionIds.has(r.id));
@@ -195,10 +313,21 @@ function startMergeWithName() {
 }
 
 function finishMerge(name) {
-  if (mergeSelectedRegions(name)) {
-    refreshVisualization();
-    updateMergeButtons();
-  }
+  changeRegions('Unindo regiões…', () => mergeSelectedRegions(name));
+}
+
+function undoMerge() {
+  if (state.mergeHistory.length) changeRegions('Desfazendo união…', undoLastMerge);
+}
+
+/** Merging and undoing rebuild the whole map, which blocks the page for a while. */
+function changeRegions(message, change) {
+  return withBusy(message, () => {
+    if (change()) {
+      renderRegions();
+      renderData();
+    }
+  });
 }
 
 function updateMergeButtons() {
@@ -216,12 +345,6 @@ function updateMergeButtons() {
 function populateDatasetSelect() {
   const select = document.getElementById('dataset-select');
   select.innerHTML = '';
-  if (state.datasets.length === 0) {
-    select.disabled = true;
-    select.innerHTML = '<option value="">No datasets</option>';
-    return;
-  }
-  select.disabled = false;
   state.datasets.forEach(ds => {
     const opt = document.createElement('option');
     opt.value = ds.id;
@@ -231,40 +354,60 @@ function populateDatasetSelect() {
   });
 }
 
-function updateEditToggle() {
-  const hasData = !!getActiveDataset();
-  document.getElementById('edit-csv-toggle').disabled = !hasData;
-  document.getElementById('edit-csv-toggle').textContent = state.csvEditing ? 'Done Editing' : 'Edit CSV';
+function updateDataButtons() {
+  const ds = getActiveDataset();
+  document.getElementById('data-tools').classList.toggle('hidden', !ds);
+  document.getElementById('apply-bar').classList.toggle('hidden', !ds);
+  document.getElementById('edit-csv-toggle').textContent = state.csvEditing ? 'Concluir edição' : 'Editar células';
   document.getElementById('edit-hint').classList.toggle('hidden', !state.csvEditing);
-  document.getElementById('add-row').disabled = !hasData;
-  document.getElementById('remove-row').disabled = !hasData || state.selectedRowIndex == null;
-  document.getElementById('auto-assign').disabled = !hasData || !state.logicalRegions.length;
+  document.getElementById('remove-row').disabled = !ds || state.selectedRowIndex == null;
+  document.getElementById('auto-assign').disabled = !ds?.rows.length || !state.logicalRegions.length;
+}
+
+/** Re-render everything that depends on the datasets. */
+function renderData() {
+  populateDatasetSelect();
+  renderCSVTable();
+  updateModeUI();
 }
 
 function toggleCsvEditing() {
   state.csvEditing = !state.csvEditing;
-  updateEditToggle();
-  renderCSVTable();
+  renderData();
+}
+
+function onNewTable() {
+  createBlankDataset();
+  state.selectedRowIndex = null;
+  updateColorControls();
+  refreshVisualization();
+  onAddRow();
 }
 
 function onAddRow() {
-  if (addRow()) {
-    state.selectedRowIndex = getActiveDataset().rows.length - 1;
-    renderCSVTable();
-    updateEditToggle();
+  if (!getActiveDataset()) {
+    createBlankDataset();
+    updateColorControls();
   }
+  addRow();
+  const rowIndex = getActiveDataset().rows.length - 1;
+  state.selectedRowIndex = rowIndex;
+  state.csvEditing = true;
+  renderData();
+
+  const cell = document.querySelector(`.csv-table tr[data-idx="${rowIndex}"] td`);
+  if (cell) makeCellEditable(cell);
 }
 
 function onRemoveRow() {
   if (state.selectedRowIndex == null) {
-    alert('Select a row first.');
+    alert('Selecione uma linha primeiro.');
     return;
   }
-  if (!confirm(`Remove row ${state.selectedRowIndex + 1}?`)) return;
+  if (!confirm(`Remover a linha ${state.selectedRowIndex + 1}?`)) return;
   if (removeRow(state.selectedRowIndex)) {
-    renderCSVTable();
-    refreshVisualization();
-    updateEditToggle();
+    renderData();
+    setPendingChanges(true);
   }
 }
 
@@ -273,14 +416,14 @@ function onAutoAssign() {
   refreshVisualization();
   renderCSVTable();
 
-  let msg = `Matched ${result.matched} region(s) using column "${result.nameCol}".`;
+  let msg = `Regiões vinculadas pela coluna "${result.nameCol}": ${result.matched}.`;
   if (result.unmatchedRegions.length) {
-    msg += `\n\nUnmatched regions (${result.unmatchedRegions.length}):\n` +
+    msg += `\n\nRegiões sem vínculo (${result.unmatchedRegions.length}):\n` +
       result.unmatchedRegions.slice(0, 15).join(', ') +
       (result.unmatchedRegions.length > 15 ? '…' : '');
   }
   if (result.unmatchedRows.length) {
-    msg += `\n\nCSV rows without a region (${result.unmatchedRows.length}):\n` +
+    msg += `\n\nLinhas sem região (${result.unmatchedRows.length}):\n` +
       result.unmatchedRows.slice(0, 15).join(', ') +
       (result.unmatchedRows.length > 15 ? '…' : '');
   }
@@ -292,14 +435,20 @@ function renderCSVTable() {
   const ds = getActiveDataset();
 
   if (!ds) {
-    container.innerHTML = '<p class="placeholder">Upload a CSV to see rows here.</p>';
-    updateEditToggle();
+    container.innerHTML = `
+      <div class="placeholder">
+        <p>Nenhum dado ainda.</p>
+        <button type="button" class="btn primary import-csv">Importar CSV</button>
+        <button type="button" class="btn add-first-row">Adicionar linhas manualmente</button>
+      </div>`;
+    updateDataButtons();
     return;
   }
 
   const headers = ds.headers;
   const valueCol = ds.valueColumn;
   const editing = state.csvEditing;
+  const assigned = new Set(ds.assignments.values());
 
   let html = `<table class="csv-table${editing ? ' editing' : ''}"><thead><tr>`;
   headers.forEach(h => {
@@ -309,11 +458,10 @@ function renderCSVTable() {
 
   ds.rows.forEach((row, idx) => {
     const isSelected = state.selectedRowIndex === idx;
-    const isAssigned = [...ds.assignments.values()].includes(idx);
-    const cls = [isSelected ? 'selected' : '', isAssigned ? 'assigned' : ''].filter(Boolean).join(' ');
+    const cls = [isSelected ? 'selected' : '', assigned.has(idx) ? 'assigned' : ''].filter(Boolean).join(' ');
     html += `<tr data-idx="${idx}" class="${cls}">`;
     headers.forEach(h => {
-      const val = row[h];
+      const val = formatCell(row[h]);
       const editableClass = editing ? 'editable' : '';
       html += `<td class="${editableClass}" data-col="${escapeHtml(h)}" title="${escapeHtml(String(val ?? ''))}">${escapeHtml(String(val ?? ''))}</td>`;
     });
@@ -323,38 +471,27 @@ function renderCSVTable() {
   html += '</tbody></table>';
   container.innerHTML = html;
 
-  if (!editing) {
-    container.querySelectorAll('tbody tr').forEach(tr => {
-      tr.addEventListener('click', () => {
-        const idx = parseInt(tr.dataset.idx, 10);
-        state.selectedRowIndex = idx;
-        container.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
-        tr.classList.add('selected');
-        updateEditToggle();
+  container.querySelectorAll('tbody tr').forEach(tr => {
+    tr.addEventListener('click', () => {
+      state.selectedRowIndex = parseInt(tr.dataset.idx, 10);
+      container.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
+      tr.classList.add('selected');
+      updateDataButtons();
 
-        if (state.mode === 'assign' && state.selectedRegionIds.size === 1) {
-          if (assignSelectedRowToRegion()) {
-            clearRegionSelection();
-            clearRowSelection();
-            refreshVisualization();
-            renderCSVTable();
-            updateSelectionStyles();
-          }
-        }
-      });
+      if (!editing) {
+        if (state.mode === 'assign' && state.selectedRegionIds.size === 1) completeAssignment();
+        else updateModeUI();
+      }
     });
-  }
+  });
 
   if (editing) {
     container.querySelectorAll('td.editable').forEach(td => {
-      td.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        makeCellEditable(td);
-      });
+      td.addEventListener('click', () => makeCellEditable(td));
     });
   }
 
-  updateEditToggle();
+  updateDataButtons();
 }
 
 function makeCellEditable(td) {
@@ -374,70 +511,38 @@ function makeCellEditable(td) {
   sel.removeAllRanges();
   sel.addRange(range);
 
+  let done = false;
   const finish = (save) => {
+    if (done) return;
+    done = true;
+    td.removeEventListener('keydown', onKey);
     td.contentEditable = 'false';
     td.classList.remove('editing-cell');
     if (save) {
-      updateCell(rowIndex, column, td.textContent.trim());
-      if (column === getActiveDataset()?.valueColumn) refreshVisualization();
+      const value = td.textContent.trim();
+      updateCell(rowIndex, column, value);
+      td.title = value;
+      if (value !== original && column === getActiveDataset()?.valueColumn) setPendingChanges(true);
     } else {
       td.textContent = original;
     }
   };
 
-  td.addEventListener('blur', () => finish(true), { once: true });
-  td.addEventListener('keydown', (e) => {
+  const onKey = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); td.blur(); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); td.blur(); }
-  }, { once: true });
-}
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); td.blur(); }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const cells = Array.from(document.querySelectorAll('.csv-table td.editable'));
+      const next = cells[cells.indexOf(td) + (e.shiftKey ? -1 : 1)];
+      td.blur();
+      if (next) next.click();
+      else if (!e.shiftKey) onAddRow(); // Tab past the last cell starts a new row
+    }
+  };
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-// ---------------------------------------------------------------------------
-// Colors + manual range
-// ---------------------------------------------------------------------------
-
-function updateColorControls() {
-  if (!state.activeDatasetId) return;
-  const cfg = getColorConfig(state.activeDatasetId);
-  document.getElementById('color-min').value = cfg.minColor;
-  document.getElementById('color-max').value = cfg.maxColor;
-  document.getElementById('range-min').value = cfg.minValue != null ? cfg.minValue : '';
-  document.getElementById('range-max').value = cfg.maxValue != null ? cfg.maxValue : '';
-}
-
-function applyColors() {
-  if (!state.activeDatasetId) return;
-  const cfg = getColorConfig(state.activeDatasetId);
-  cfg.minColor = document.getElementById('color-min').value;
-  cfg.maxColor = document.getElementById('color-max').value;
-
-  const minStr = document.getElementById('range-min').value.trim();
-  const maxStr = document.getElementById('range-max').value.trim();
-  cfg.minValue = minStr === '' ? null : Number(minStr);
-  cfg.maxValue = maxStr === '' ? null : Number(maxStr);
-
-  if (cfg.minValue != null && isNaN(cfg.minValue)) cfg.minValue = null;
-  if (cfg.maxValue != null && isNaN(cfg.maxValue)) cfg.maxValue = null;
-
-  refreshVisualization();
-}
-
-function resetRange() {
-  if (!state.activeDatasetId) return;
-  const cfg = getColorConfig(state.activeDatasetId);
-  cfg.minValue = null;
-  cfg.maxValue = null;
-  document.getElementById('range-min').value = '';
-  document.getElementById('range-max').value = '';
-  refreshVisualization();
+  td.addEventListener('keydown', onKey);
+  td.addEventListener('blur', () => finish(true), { once: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -445,45 +550,17 @@ function resetRange() {
 // ---------------------------------------------------------------------------
 
 function exportGeoJSON() {
-  if (!state.logicalRegions.length) {
-    alert('No regions to export.');
-    return;
-  }
-  downloadJSON(logicalRegionsToFeatureCollection(), `logical-regions-${new Date().toISOString().slice(0, 10)}.geojson`);
+  const blob = new Blob([JSON.stringify(logicalRegionsToFeatureCollection())], { type: 'application/geo+json' });
+  downloadBlob(blob, `regioes-${today()}.geojson`);
 }
 
-function exportSession() {
-  if (!state.originalFeatures) {
-    alert('Nothing to export yet.');
-    return;
+async function onExportSession() {
+  try {
+    await withBusy('Salvando sessão…', exportSession);
+  } catch (err) {
+    console.error(err);
+    alert('Não foi possível salvar a sessão. Veja o console para detalhes.');
   }
-  const session = {
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    logicalRegions: state.logicalRegions.map(r => ({
-      id: r.id, name: r.name, featureIds: r.featureIds, isMerged: r.isMerged
-    })),
-    originalFeatureIndex: state.originalFeatures.features.map(f => ({
-      id: f._internalId, name: f.properties._displayName
-    })),
-    datasets: state.datasets.map(ds => ({
-      id: ds.id, name: ds.name, headers: ds.headers, valueColumn: ds.valueColumn,
-      rows: ds.rows, assignments: Array.from(ds.assignments.entries())
-    })),
-    colorConfigs: state.colorConfigs,
-    activeDatasetId: state.activeDatasetId
-  };
-  downloadJSON(session, `map-session-${new Date().toISOString().slice(0, 10)}.json`);
-}
-
-function downloadJSON(obj, filename) {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 window.__state = state;

@@ -4,17 +4,21 @@
 
 import { state } from './state.js';
 import { regionToGeoJSON } from './geo.js';
-import { getRegionColor, getAssignedValue, getValueRange } from './data.js';
+import { getAssignedValue, getValueRange } from './data.js';
+import { createColorScale, getSteps, rangeLabel } from './colors.js';
 import { getColorConfig } from './state.js';
+import { escapeHtml, today, formatNumber } from './util.js';
 
 /**
  * Initialize the Leaflet map.
  */
 export function initMap(containerId = 'map') {
   const map = L.map(containerId, {
-    zoomControl: true,
+    zoomControl: false,
     attributionControl: false
   }).setView([-12.5, -41.5], 6);
+
+  L.control.zoom({ zoomInTitle: 'Aproximar', zoomOutTitle: 'Afastar' }).addTo(map);
 
   // Neutral background (no external tiles → clean PNG export)
   map.createPane('background');
@@ -37,15 +41,14 @@ export function initMap(containerId = 'map') {
 }
 
 /**
- * Render (or re-render) all logical regions on the map.
+ * Rebuild all region shapes. Only needed when the regions themselves change
+ * (import, merge, undo); for data or color changes use refreshVisualization().
  */
-export function renderRegions() {
-  if (!state.map || !state.logicalRegions.length) return;
+export function renderRegions({ fit = false } = {}) {
+  if (!state.map) return;
 
   state.regionLayers.forEach(layer => state.map.removeLayer(layer));
   state.regionLayers.clear();
-  state.labelLayers.forEach(layer => state.map.removeLayer(layer));
-  state.labelLayers.clear();
 
   const bounds = L.latLngBounds();
 
@@ -53,29 +56,14 @@ export function renderRegions() {
     const geo = regionToGeoJSON(region);
     if (!geo) return;
 
-    const color = getRegionColor(region.id);
-    const isSelected = state.selectedRegionIds.has(region.id);
-
     const layer = L.geoJSON(geo, {
-      style: {
-        color: isSelected ? '#ffd60a' : (region.isMerged ? '#2da44e' : '#555'),
-        weight: isSelected ? 3 : (region.isMerged ? 2.2 : 1.2),
-        fillColor: color,
-        fillOpacity: 0.75,
-        opacity: 1
-      },
+      style: { ...outlineStyle(region.id), fillOpacity: 0.75, opacity: 1 },
       onEachFeature: (feature, lyr) => {
         lyr.on('click', (e) => {
           L.DomEvent.stopPropagation(e);
           handleRegionClick(region.id);
         });
-
-        const value = getAssignedValue(region.id);
-        const valueText = value != null ? ` — ${formatNumber(value)}` : '';
-        lyr.bindTooltip(`${region.name}${valueText}`, {
-          sticky: true,
-          opacity: 0.9
-        });
+        lyr.bindTooltip('', { sticky: true, opacity: 0.9 });
       }
     });
 
@@ -85,18 +73,50 @@ export function renderRegions() {
     try {
       bounds.extend(layer.getBounds());
     } catch (_) {}
+  });
+
+  // Only reframe on import, so edits keep the user's zoom and position
+  if (fit && bounds.isValid()) {
+    state.map.fitBounds(bounds.pad(0.05));
+  }
+
+  refreshVisualization();
+  updateSelectionInfo();
+}
+
+/**
+ * Apply the current data and colors to the existing shapes.
+ */
+export function refreshVisualization() {
+  if (!state.map) return;
+
+  state.labelLayers.forEach(layer => state.map.removeLayer(layer));
+  state.labelLayers.clear();
+
+  const colorOf = createColorScale();
+
+  state.logicalRegions.forEach(region => {
+    const layer = state.regionLayers.get(region.id);
+    if (!layer) return;
 
     const value = getAssignedValue(region.id);
-    if (value != null) {
+    const valueText = value != null ? ` — ${formatNumber(value)}` : '';
+    layer.setStyle({ fillColor: colorOf(region.id) });
+    layer.eachLayer(lyr => lyr.setTooltipContent(`${escapeHtml(region.name)}${valueText}`));
+
+    const lines = [];
+    if (state.labels.names) lines.push(escapeHtml(region.name));
+    if (state.labels.values && value != null) lines.push(`<strong>${formatNumber(value)}</strong>`);
+
+    if (lines.length) {
       try {
-        const center = layer.getBounds().getCenter();
-        const label = L.marker(center, {
+        const label = L.marker(layer.getBounds().getCenter(), {
           pane: 'labels',
           interactive: false,
           icon: L.divIcon({
-            className: 'value-label',
-            html: formatNumber(value),
-            iconSize: null
+            className: 'map-label',
+            html: `<span class="value-label">${lines.join('<br>')}</span>`,
+            iconSize: [0, 0]
           })
         }).addTo(state.map);
         state.labelLayers.set(region.id, label);
@@ -104,12 +124,25 @@ export function renderRegions() {
     }
   });
 
-  if (bounds.isValid()) {
-    state.map.fitBounds(bounds.pad(0.05));
-  }
-
   updateLegend();
-  updateSelectionInfo();
+  setPendingChanges(false);
+}
+
+/**
+ * Flag table or color edits that the map does not show yet.
+ */
+export function setPendingChanges(pending) {
+  state.pendingChanges = pending;
+  document.getElementById('pending-note').classList.toggle('hidden', !pending);
+  document.getElementById('apply-changes').classList.toggle('primary', pending);
+}
+
+function outlineStyle(regionId) {
+  const isSelected = state.selectedRegionIds.has(regionId);
+  return {
+    color: isSelected ? '#ffd60a' : '#555',
+    weight: isSelected ? 3 : 1.2
+  };
 }
 
 /**
@@ -144,44 +177,44 @@ function handleRegionClick(regionId) {
 }
 
 /**
- * Update only the visual selection styles.
+ * Update only the selection outlines (fill colors are left as last applied).
  */
 export function updateSelectionStyles() {
-  state.regionLayers.forEach((layer, regionId) => {
-    const region = state.logicalRegions.find(r => r.id === regionId);
-    if (!region) return;
-    const isSelected = state.selectedRegionIds.has(regionId);
-    layer.setStyle({
-      color: isSelected ? '#ffd60a' : (region.isMerged ? '#2da44e' : '#555'),
-      weight: isSelected ? 3 : (region.isMerged ? 2.2 : 1.2),
-      fillColor: getRegionColor(regionId),
-      fillOpacity: 0.75
-    });
-  });
-}
-
-export function refreshVisualization() {
-  renderRegions();
+  state.regionLayers.forEach((layer, regionId) => layer.setStyle(outlineStyle(regionId)));
 }
 
 export function updateLegend() {
   const legendEl = document.getElementById('legend');
-  const gradientEl = document.getElementById('legend-gradient');
-  const minEl = document.getElementById('legend-min');
-  const maxEl = document.getElementById('legend-max');
 
   if (!state.activeDatasetId || !getActiveDataset()?.assignments.size) {
     legendEl.classList.add('hidden');
-    return;
+  } else {
+    const cfg = getColorConfig(state.activeDatasetId);
+    const continuous = cfg.type === 'gradient';
+    const items = continuous ? [] : cfg.type === 'steps'
+      ? getSteps(cfg)
+      : cfg.ranges.filter(r => r.from != null || r.to != null);
+
+    if (continuous) {
+      const { min, max } = getValueRange();
+      document.getElementById('legend-gradient').style.background =
+        `linear-gradient(to right, ${cfg.minColor}, ${cfg.maxColor})`;
+      document.getElementById('legend-min').textContent = formatNumber(min);
+      document.getElementById('legend-max').textContent = formatNumber(max);
+    }
+
+    document.getElementById('legend-continuous').classList.toggle('hidden', !continuous);
+    document.getElementById('legend-items').replaceChildren(...items.map(item => {
+      const li = document.createElement('li');
+      const swatch = document.createElement('span');
+      swatch.style.background = item.color;
+      li.append(swatch, rangeLabel(item));
+      return li;
+    }));
+    legendEl.classList.toggle('hidden', !continuous && !items.length);
   }
 
-  const { min, max } = getValueRange();
-  const cfg = getColorConfig(state.activeDatasetId);
-
-  gradientEl.style.background = `linear-gradient(to right, ${cfg.minColor}, ${cfg.maxColor})`;
-  minEl.textContent = formatNumber(min);
-  maxEl.textContent = formatNumber(max);
-  legendEl.classList.remove('hidden');
+  document.dispatchEvent(new CustomEvent('legend-updated'));
 }
 
 function getActiveDataset() {
@@ -189,63 +222,41 @@ function getActiveDataset() {
 }
 
 function updateSelectionInfo() {
-  const el = document.getElementById('selection-info');
-  const count = state.selectedRegionIds.size;
-
-  if (state.mode === 'merge' && count > 0) {
-    el.textContent = `${count} region${count > 1 ? 's' : ''} selected – click Merge or press Enter`;
-    el.classList.add('visible');
-  } else if (state.mode === 'assign' && count === 1) {
-    el.textContent = 'Region selected – click a CSV row to assign';
-    el.classList.add('visible');
-  } else {
-    el.classList.remove('visible');
-    el.textContent = '';
-  }
-
-  const mergeBtn = document.getElementById('do-merge');
-  if (mergeBtn) {
-    mergeBtn.disabled = !(state.mode === 'merge' && count >= 2);
-  }
-}
-
-function formatNumber(n) {
-  if (n == null) return '';
-  if (Math.abs(n) >= 1000) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
-  if (Number.isInteger(n)) return String(n);
-  return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  document.dispatchEvent(new CustomEvent('selection-changed'));
 }
 
 /**
- * Export the map area as PNG.
+ * Export the map and its legend as PNG.
  */
 export async function exportPNG() {
-  const mapEl = document.getElementById('map');
-  const info = document.getElementById('selection-info');
-  info.style.visibility = 'hidden';
+  // The picture must match the data
+  if (state.pendingChanges) refreshVisualization();
+
+  const panel = document.getElementById('map-panel');
+  // Only the map and the legend belong in the picture, not the controls over them
+  const included = new Set(['map', 'legend']);
+  // Lets a long legend grow instead of being cut off by its scroll area
+  panel.classList.add('exporting');
 
   try {
-    const dataUrl = await htmlToImage.toPng(mapEl, {
+    const dataUrl = await htmlToImage.toPng(panel, {
       quality: 1,
       pixelRatio: 2,
       backgroundColor: '#e8eef4',
       filter: (node) => {
-        if (node.classList && (
-          node.classList.contains('leaflet-control-container') ||
-          node.classList.contains('selection-info')
-        )) return false;
-        return true;
+        if (node.parentElement === panel) return included.has(node.id) && !node.classList.contains('hidden');
+        return !node.classList?.contains('leaflet-control-container');
       }
     });
 
     const link = document.createElement('a');
-    link.download = `map-export-${new Date().toISOString().slice(0, 10)}.png`;
+    link.download = `mapa-${today()}.png`;
     link.href = dataUrl;
     link.click();
   } catch (err) {
     console.error('Export failed', err);
-    alert('Export failed. See console for details.');
+    alert('Não foi possível exportar. Veja o console para detalhes.');
   } finally {
-    info.style.visibility = '';
+    panel.classList.remove('exporting');
   }
 }

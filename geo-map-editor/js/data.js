@@ -60,6 +60,28 @@ export function loadCSV(file) {
 }
 
 /**
+ * Create an empty table to be filled by hand.
+ */
+export function createBlankDataset() {
+  let n = 1;
+  while (state.datasets.some(d => d.name === `Tabela ${n}`)) n++;
+
+  const dataset = {
+    id: generateDatasetId(),
+    name: `Tabela ${n}`,
+    headers: ['região', 'valor'],
+    rows: [],
+    valueColumn: 'valor',
+    assignments: new Map()
+  };
+
+  state.datasets.push(dataset);
+  state.activeDatasetId = dataset.id;
+  getColorConfig(dataset.id);
+  return dataset;
+}
+
+/**
  * Assign the currently selected row to the currently selected region.
  */
 export function assignSelectedRowToRegion() {
@@ -128,6 +150,14 @@ export function getValueRange() {
 }
 
 /**
+ * Parse a number typed as 1234.5, 1234,5 or 1.234,5.
+ */
+export function parseNumber(text) {
+  const brazilian = text.includes(',') || /^-?[1-9]\d{0,2}(\.\d{3})+$/.test(text);
+  return Number(brazilian ? text.replace(/\./g, '').replace(',', '.') : text);
+}
+
+/**
  * Update a cell value in the active dataset.
  */
 export function updateCell(rowIndex, column, rawValue) {
@@ -136,7 +166,7 @@ export function updateCell(rowIndex, column, rawValue) {
 
   let value = rawValue;
   if (column === ds.valueColumn || typeof ds.rows[rowIndex][column] === 'number') {
-    const n = Number(String(rawValue).replace(',', '.'));
+    const n = parseNumber(String(rawValue).trim());
     if (!isNaN(n) && String(rawValue).trim() !== '') {
       value = n;
     }
@@ -155,7 +185,7 @@ export function addRow() {
 
   const empty = {};
   ds.headers.forEach(h => {
-    empty[h] = h.toLowerCase() === 'valor' || h === ds.valueColumn ? 0 : '';
+    empty[h] = '';
   });
   ds.rows.push(empty);
   return true;
@@ -250,40 +280,9 @@ export function autoAssignByName() {
   const unmatchedRows = [];
   ds.rows.forEach((row, idx) => {
     if (!usedRows.has(idx)) {
-      unmatchedRows.push(String(row[nameCol] ?? `(row ${idx + 1})`));
+      unmatchedRows.push(String(row[nameCol] ?? `(linha ${idx + 1})`));
     }
   });
 
   return { matched, unmatchedRegions, unmatchedRows, nameCol };
-}
-
-export function interpolateColor(hex1, hex2, t) {
-  t = Math.max(0, Math.min(1, t));
-  const c1 = hexToRgb(hex1);
-  const c2 = hexToRgb(hex2);
-  const r = Math.round(c1.r + (c2.r - c1.r) * t);
-  const g = Math.round(c1.g + (c2.g - c1.g) * t);
-  const b = Math.round(c1.b + (c2.b - c1.b) * t);
-  return `rgb(${r},${g},${b})`;
-}
-
-function hexToRgb(hex) {
-  const h = hex.replace('#', '');
-  return {
-    r: parseInt(h.substring(0, 2), 16),
-    g: parseInt(h.substring(2, 4), 16),
-    b: parseInt(h.substring(4, 6), 16)
-  };
-}
-
-export function getRegionColor(regionId) {
-  const value = getAssignedValue(regionId);
-  if (value == null) return '#cccccc';
-
-  const { min, max } = getValueRange();
-  // Clamp so values outside the manual range still get endpoint colors
-  const t = max === min ? 0.5 : Math.max(0, Math.min(1, (value - min) / (max - min)));
-
-  const cfg = getColorConfig(state.activeDatasetId);
-  return interpolateColor(cfg.minColor, cfg.maxColor, t);
 }

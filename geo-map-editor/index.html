@@ -1,88 +1,153 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Geographic Map Editor</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <title>Editor de Mapas</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <div id="app">
-    <header class="toolbar">
-      <div class="toolbar-group">
-        <label class="btn">
-          Upload Shapefile ZIP
-          <input type="file" id="shp-input" accept=".zip" hidden />
-        </label>
-        <label class="btn">
-          Upload CSV
-          <input type="file" id="csv-input" accept=".csv,text/csv" multiple hidden />
-        </label>
-      </div>
-
-      <div class="toolbar-group modes">
-        <button id="mode-explore" class="btn mode-btn active" data-mode="explore">Explore</button>
-        <button id="mode-merge" class="btn mode-btn" data-mode="merge">Merge Regions</button>
-        <button id="mode-assign" class="btn mode-btn" data-mode="assign">Assign Data</button>
-        <button id="mode-colors" class="btn mode-btn" data-mode="colors">Select Colors</button>
-      </div>
-
-      <div class="toolbar-group">
-        <button id="do-merge" class="btn" disabled>Merge Selected</button>
-        <button id="undo-merge" class="btn" disabled>Undo Last Merge</button>
-        <button id="reset-merges" class="btn" disabled>Reset All Merges</button>
-        <button id="export-png" class="btn primary">Export PNG</button>
-        <button id="export-geojson" class="btn">Export GeoJSON</button>
-        <button id="export-session" class="btn">Export Session</button>
-      </div>
-    </header>
-
     <main class="main">
-      <section class="map-panel">
+      <section class="map-panel" id="map-panel">
         <div id="map"></div>
-        <div id="legend" class="legend hidden">
-          <div class="legend-title">Value</div>
-          <div class="legend-gradient" id="legend-gradient"></div>
-          <div class="legend-labels">
-            <span id="legend-min">min</span>
-            <span id="legend-max">max</span>
+
+        <!-- Shown until a map is loaded -->
+        <div id="empty-state" class="empty-state">
+          <div class="empty-card">
+            <h1>Comece importando seu mapa</h1>
+            <p>Arraste um arquivo para cá ou escolha um no seu computador.</p>
+            <button type="button" class="btn primary large import-map">Importar mapa</button>
+            <ul>
+              <li><strong>.zip</strong> – Shapefile ou uma sessão salva aqui</li>
+              <li><strong>.geojson</strong> – mapa exportado daqui ou de outro lugar</li>
+            </ul>
           </div>
         </div>
-        <div id="selection-info" class="selection-info"></div>
+
+        <!-- Shown once a map is loaded -->
+        <div id="map-tools" class="map-tools hidden">
+          <div class="map-tools-row">
+            <div class="floating modes">
+              <button type="button" class="btn mode-btn active" data-mode="explore">Explorar</button>
+              <button type="button" class="btn mode-btn" data-mode="merge">Unir regiões</button>
+              <button type="button" class="btn mode-btn" data-mode="assign">Vincular dados</button>
+              <button type="button" class="btn mode-btn" data-mode="colors">Cores</button>
+            </div>
+            <div class="floating">
+              <button type="button" class="btn import-map">Importar mapa</button>
+              <details id="export-menu" class="menu">
+                <summary class="btn primary">Exportar ▾</summary>
+                <div class="menu-items">
+                  <button type="button" id="export-session">
+                    <strong>Sessão (.zip)</strong>
+                    <span>Mapa, tabelas e vínculos. Importe depois para continuar.</span>
+                  </button>
+                  <button type="button" id="export-png">
+                    <strong>Imagem (.png)</strong>
+                    <span>Foto da visão atual, para slides.</span>
+                  </button>
+                  <button type="button" id="export-geojson">
+                    <strong>Somente o mapa (.geojson)</strong>
+                    <span>Regiões atuais, sem tabelas.</span>
+                  </button>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div id="mode-hint" class="mode-hint"></div>
+          <div id="merge-actions" class="floating hidden">
+            <button type="button" id="do-merge" class="btn primary" disabled>Unir selecionadas</button>
+            <button type="button" id="undo-merge" class="btn" disabled>Desfazer última união</button>
+            <button type="button" id="reset-merges" class="btn" disabled>Desfazer todas as uniões</button>
+          </div>
+        </div>
+
+        <div id="display-options" class="floating display-options hidden">
+          <label><input type="checkbox" id="show-names" /> Nomes</label>
+          <label><input type="checkbox" id="show-values" checked /> Valores</label>
+        </div>
+
+        <div id="legend" class="legend hidden">
+          <div class="legend-title">Valor</div>
+          <div id="legend-continuous">
+            <div class="legend-gradient" id="legend-gradient"></div>
+            <div class="legend-labels">
+              <span id="legend-min">mín</span>
+              <span id="legend-max">máx</span>
+            </div>
+          </div>
+          <ul id="legend-items" class="legend-items"></ul>
+        </div>
+
+        <div id="busy" class="busy hidden" role="status">
+          <div class="busy-card">
+            <div class="spinner"></div>
+            <strong id="busy-text"></strong>
+            <span>Aguarde, isso pode levar alguns segundos. A página pode parecer travada.</span>
+          </div>
+        </div>
+        <input type="file" id="map-input" accept=".zip,.geojson,.json" hidden />
       </section>
 
       <aside class="data-panel">
         <div class="data-header">
-          <h2>Datasets</h2>
-          <select id="dataset-select" disabled>
-            <option value="">No datasets</option>
-          </select>
-          <div class="data-actions">
-            <button id="edit-csv-toggle" class="btn small" disabled>Edit CSV</button>
-            <button id="add-row" class="btn small" disabled title="Add empty row">+ Row</button>
-            <button id="remove-row" class="btn small" disabled title="Remove selected row">− Row</button>
-            <button id="auto-assign" class="btn small" disabled title="Match region names to REGIAO column">Auto-assign</button>
+          <h2>Dados</h2>
+          <div id="data-tools" class="data-tools hidden">
+            <select id="dataset-select"></select>
+            <div class="data-actions">
+              <button type="button" class="btn small import-csv">Importar CSV</button>
+              <button type="button" id="new-table" class="btn small">Nova tabela</button>
+            </div>
+            <div class="data-actions">
+              <button type="button" id="add-row" class="btn small">+ Linha</button>
+              <button type="button" id="remove-row" class="btn small" title="Remover a linha selecionada">− Linha</button>
+              <button type="button" id="edit-csv-toggle" class="btn small">Editar células</button>
+              <button type="button" id="auto-assign" class="btn small" title="Vincular pelo nome da região">Vincular automaticamente</button>
+            </div>
+            <span id="edit-hint" class="hint hidden">Clique em uma célula para editar. Enter salva, Tab vai para a próxima.</span>
           </div>
-          <span id="edit-hint" class="hint hidden">Double-click a cell to edit</span>
+          <input type="file" id="csv-input" accept=".csv,text/csv" multiple hidden />
         </div>
-        <div id="csv-table-container">
-          <p class="placeholder">Upload a CSV to see rows here.</p>
-        </div>
+        <div id="csv-table-container"></div>
         <div class="color-controls hidden" id="color-controls">
-          <h3>Color Scale</h3>
-          <div class="color-row">
-            <label>Min color <input type="color" id="color-min" value="#0000ff" /></label>
-            <label>Max color <input type="color" id="color-max" value="#ff0000" /></label>
+          <h3>Cores</h3>
+          <div id="color-settings">
+            <label class="color-type">Tipo de escala
+              <select id="color-type">
+                <option value="gradient">Gradiente contínuo</option>
+                <option value="steps">Gradiente em faixas (automático)</option>
+                <option value="ranges">Faixas personalizadas</option>
+              </select>
+            </label>
+
+            <div id="gradient-settings">
+              <div class="color-row">
+                <label>Cor mínima <input type="color" id="color-min" value="#0000ff" /></label>
+                <label>Cor máxima <input type="color" id="color-max" value="#ff0000" /></label>
+              </div>
+              <div id="step-settings" class="range-row">
+                <label>Número de faixas <input type="number" id="step-count" min="2" max="20" step="1" /></label>
+              </div>
+              <div class="range-row">
+                <label>Valor mínimo <input type="text" inputmode="decimal" id="range-min" placeholder="automático" /></label>
+                <label>Valor máximo <input type="text" inputmode="decimal" id="range-max" placeholder="automático" /></label>
+              </div>
+              <button type="button" id="reset-range" class="btn small" title="Usar o mínimo e o máximo dos dados">Intervalo automático</button>
+            </div>
+
+            <div id="range-settings">
+              <div id="range-list"></div>
+              <button type="button" id="add-range" class="btn small">+ Faixa</button>
+              <p class="hint">Os limites estão incluídos na faixa. Se duas faixas se sobrepõem, vale a de baixo.</p>
+              <p id="range-warning" class="warning hidden"></p>
+            </div>
           </div>
-          <div class="range-row">
-            <label>Min value <input type="number" id="range-min" step="any" placeholder="auto" /></label>
-            <label>Max value <input type="number" id="range-max" step="any" placeholder="auto" /></label>
-          </div>
-          <div class="color-actions">
-            <button id="apply-colors" class="btn">Apply</button>
-            <button id="reset-range" class="btn small" title="Use auto min/max from data">Auto range</button>
-          </div>
+        </div>
+        <div id="apply-bar" class="apply-bar hidden">
+          <span id="pending-note" class="hint hidden">Há alterações não aplicadas.</span>
+          <button type="button" id="apply-changes" class="btn">Aplicar no mapa</button>
         </div>
       </aside>
     </main>
@@ -90,11 +155,11 @@
 
   <dialog id="name-dialog">
     <form method="dialog" id="name-form">
-      <h3>Name for merged region</h3>
-      <input type="text" id="merge-name-input" placeholder="e.g. Região Metropolitana" required />
+      <h3>Nome da região unida</h3>
+      <input type="text" id="merge-name-input" placeholder="ex.: Região Metropolitana" required />
       <div class="dialog-actions">
-        <button type="submit" class="btn primary">Create</button>
-        <button type="button" id="name-cancel" class="btn">Cancel</button>
+        <button type="submit" class="btn primary">Criar</button>
+        <button type="button" id="name-cancel" class="btn">Cancelar</button>
       </div>
     </form>
   </dialog>
@@ -104,6 +169,7 @@
   <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://unpkg.com/html-to-image@1.11.11/dist/html-to-image.js"></script>
   <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+  <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
 
   <script type="module" src="js/main.js"></script>
 </body>

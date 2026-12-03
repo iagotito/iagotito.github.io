@@ -17,7 +17,7 @@ export const state = {
   datasets: [],
   activeDatasetId: null,
 
-  // Color config per dataset: { minColor, maxColor, minValue, maxValue }
+  // Color config per dataset: { type, minColor, maxColor, minValue, maxValue, steps, ranges }
   // minValue / maxValue are null when auto (derived from assigned values)
   colorConfigs: {},
 
@@ -28,6 +28,12 @@ export const state = {
 
   // CSV editing
   csvEditing: false,
+
+  // Labels drawn on top of the regions
+  labels: { names: false, values: true },
+
+  // Table or color edits not yet applied to the map
+  pendingChanges: false,
 
   // Leaflet references
   map: null,
@@ -47,17 +53,31 @@ export function generateDatasetId() {
   return `d${nextDatasetId++}`;
 }
 
+/**
+ * Advance the id counters past ids restored from a saved session.
+ */
+export function reserveIds(regionIds, datasetIds) {
+  const max = (ids) => ids.reduce((m, id) => Math.max(m, parseInt(String(id).slice(1), 10) || 0), 0);
+  nextRegionId = Math.max(nextRegionId, max(regionIds) + 1);
+  nextDatasetId = Math.max(nextDatasetId, max(datasetIds) + 1);
+}
+
 export function getActiveDataset() {
   return state.datasets.find(d => d.id === state.activeDatasetId) || null;
 }
 
 export function getColorConfig(datasetId) {
-  if (!state.colorConfigs[datasetId]) {
+  // Sessions saved before scale types existed lack some fields
+  if (!state.colorConfigs[datasetId]?.type) {
     state.colorConfigs[datasetId] = {
+      type: 'gradient', // 'gradient' | 'steps' | 'ranges'
       minColor: '#0000ff',
       maxColor: '#ff0000',
       minValue: null, // null = auto
-      maxValue: null
+      maxValue: null,
+      steps: 5,
+      ranges: [], // { from, to, color }; null end = no limit
+      ...state.colorConfigs[datasetId]
     };
   }
   return state.colorConfigs[datasetId];
